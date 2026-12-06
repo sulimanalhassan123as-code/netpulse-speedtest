@@ -715,7 +715,7 @@ var NP = (function () {
       row('Cloudflare edge', trace.colo || '—');
       row('Exit country', trace.loc || '—');
       row('IPv6 support', ipinfo.v6 ? 'Yes · ' + ipinfo.v6 : 'Not detected');
-      row('TLS', trace.tls ? trace.tls.replace('TLSv', 'TLS 1.') : '—');
+      row('TLS', trace.tls ? trace.tls.replace('TLSv', 'TLS ') : '—');
       row('HTTP protocol', trace.http || '—');
       row('Network type', conn.effectiveType ? conn.effectiveType.toUpperCase() : '—');
       row('Estimated downlink', conn.downlink ? conn.downlink + ' Mbps' : '—');
