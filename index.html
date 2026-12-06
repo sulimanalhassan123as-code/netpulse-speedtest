@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0b1020">
+<title>NetPulse — Speed Test</title>
+<meta name="description" content="NetPulse: a powerful speed test with download, upload, ping, jitter, packet loss, bufferbloat grading and data-used tracking.">
+<link rel="manifest" href="manifest.json">
+<style>
+  :root{
+    --bg:#0b1020; --bg2:#0f1730; --card:#131c36; --card2:#182444;
+    --txt:#eaf0ff; --txt2:#93a2c7; --line:#243254;
+    --good:#22c55e; --ok:#84cc16; --warn:#f59e0b; --bad:#ef4444;
+    --acc:#38bdf8; --acc2:#a855f7;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Poppins,sans-serif;
+    background:radial-gradient(1200px 600px at 50% -10%,#16224a 0%,var(--bg) 55%);
+    color:var(--txt);min-height:100vh;padding:14px 12px 40px;
+  }
+  .wrap{max-width:760px;margin:0 auto}
+  header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;font-size:20px}
+  h1{font-size:1.05rem;margin:0;font-weight:800;letter-spacing:.2px}
+  .sub{font-size:.72rem;color:var(--txt2);margin-top:2px}
+  .pill{margin-left:auto;font-size:.68rem;padding:6px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--txt2)}
+  .card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px}
+  /* gauge */
+  .gauge-wrap{position:relative;display:grid;place-items:center;margin:4px 0 6px}
+  canvas{width:100%;max-width:320px;height:auto;display:block}
+  .gauge-center{position:absolute;text-align:center;top:50%;left:50%;transform:translate(-50%,-52%);width:100%}
+  .big{font-size:2.5rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .unit{font-size:.78rem;color:var(--txt2);margin-top:6px;letter-spacing:1px}
+  .phase{font-size:.72rem;color:var(--acc);margin-top:8px;height:14px;font-weight:700;letter-spacing:.5px}
+  .btn{
+    width:100%;border:none;border-radius:14px;padding:15px;font-size:.92rem;font-weight:800;
+    font-family:inherit;color:#04121f;cursor:pointer;
+    background:linear-gradient(135deg,var(--acc),#22d3ee);box-shadow:0 8px 24px -8px rgba(56,189,248,.7);
+  }
+  .btn:active{transform:scale(.985)}
+  .btn.stop{background:linear-gradient(135deg,#f87171,#ef4444);color:#fff}
+  .btn.ghost{background:var(--card);color:var(--txt);border:1px solid var(--line);box-shadow:none;font-weight:700}
+  /* metrics */
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .grid.three{grid-template-columns:repeat(3,1fr)}
+  .m{background:rgba(9,14,30,.55);border:1px solid var(--line);border-radius:13px;padding:11px 12px}
+  .m .k{font-size:.63rem;color:var(--txt2);text-transform:uppercase;letter-spacing:.7px}
+  .m .v{font-size:1.15rem;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
+  .m .v small{font-size:.66rem;color:var(--txt2);font-weight:600;margin-left:2px}
+  .grade{display:inline-block;padding:2px 9px;border-radius:8px;font-size:.85rem;font-weight:800;margin-top:4px}
+  /* graph */
+  #graph{width:100%;height:110px;display:block;border-radius:12px;background:rgba(9,14,30,.55);border:1px solid var(--line)}
+  /* settings */
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid rgba(36,50,84,.6)}
+  .row:last-child{border-bottom:none}
+  .row label{font-size:.78rem;color:var(--txt2)}
+  select,input[type=text]{
+    background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:9px;
+    padding:8px 10px;font-family:inherit;font-size:.78rem;max-width:52%;
+  }
+  /* history */
+  table{width:100%;border-collapse:collapse;font-size:.72rem}
+  th,td{padding:8px 6px;text-align:left;border-bottom:1px solid rgba(36,50,84,.55);white-space:nowrap}
+  th{color:var(--txt2);font-weight:600;font-size:.64rem;text-transform:uppercase;letter-spacing:.5px}
+  td{font-variant-numeric:tabular-nums}
+  .tag{font-size:.62rem;padding:2px 7px;border-radius:6px;background:rgba(56,189,248,.15);color:var(--acc)}
+  .empty{color:var(--txt2);font-size:.75rem;text-align:center;padding:16px 0}
+  .hdr{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .hdr h2{font-size:.82rem;margin:0;font-weight:800;letter-spacing:.3px}
+  .hdr .mini{margin-left:auto;font-size:.68rem;color:var(--txt2);background:none;border:none;font-family:inherit;cursor:pointer;padding:4px 6px}
+  .scroll{max-height:260px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .netinfo{font-size:.7rem;color:var(--txt2);line-height:1.6}
+  .netinfo b{color:var(--txt)}
+  .warn{font-size:.68rem;color:var(--warn);line-height:1.5;margin-top:8px}
+  footer{text-align:center;font-size:.64rem;color:var(--txt2);margin-top:18px;line-height:1.7}
+  @media (max-width:360px){ .big{font-size:2.1rem} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo">📶</div>
+    <div>
+      <h1>NetPulse</h1>
+      <div class="sub">Real speed, latency &amp; bufferbloat test</div>
+    </div>
+    <div class="pill" id="connPill">idle</div>
+  </header>
+
+  <div class="card">
+    <div class="gauge-wrap">
+      <canvas id="gauge" width="320" height="200"></canvas>
+      <div class="gauge-center">
+        <div class="big" id="reading">0.00</div>
+        <div class="unit" id="readingUnit">Mbps</div>
+        <div class="phase" id="phase">Tap start to test</div>
+      </div>
+    </div>
+    <button class="btn" id="startBtn">▶ Start test</button>
+  </div>
+
+  <div class="card">
+    <div class="hdr"><h2>Results</h2><span class="tag" id="apnTag" style="display:none"></span></div>
+    <div class="grid">
+      <div class="m"><div class="k">Download</div><div class="v" id="dl">—<small>Mbps</small></div></div>
+      <div class="m"><div class="k">Upload</div><div class="v" id="ul">—<small>Mbps</small></div></div>
+      <div class="m"><div class="k">Ping (avg)</div><div class="v" id="ping">—<small>ms</small></div></div>
+      <div class="m"><div class="k">Jitter</div><div class="v" id="jitter">—<small>ms</small></div></div>
+      <div class="m"><div class="k">Packet loss</div><div class="v" id="loss">—<small>%</small></div></div>
+      <div class="m"><div class="k">Data used</div><div class="v" id="data">—<small>MB</small></div></div>
+    </div>
+    <div class="grid three" style="margin-top:10px">
+      <div class="m"><div class="k">Idle latency</div><div class="v" id="idleLat">—<small>ms</small></div></div>
+      <div class="m"><div class="k">Loaded latency</div><div class="v" id="loadLat">—<small>ms</small></div></div>
+      <div class="m"><div class="k">Bufferbloat</div><div class="v"><span id="bloatGrade" class="grade" style="background:rgba(147,162,199,.15);color:var(--txt2)">—</span></div></div>
+    </div>
+    <div style="margin-top:10px"><canvas id="graph" width="700" height="110"></canvas></div>
+  </div>
+
+  <div class="card">
+    <div class="hdr"><h2>Connection</h2></div>
+    <div class="netinfo" id="netInfo">Detecting…</div>
+  </div>
+
+  <div class="card">
+    <div class="hdr"><h2>Test settings</h2></div>
+    <div class="row">
+      <label>Duration per phase</label>
+      <select id="setDuration">
+        <option value="6">6 s (quick)</option>
+        <option value="10" selected>10 s (normal)</option>
+        <option value="15">15 s (thorough)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Parallel streams</label>
+      <select id="setStreams">
+        <option value="1">1 (single)</option>
+        <option value="4" selected>4 (recommended)</option>
+        <option value="8">8 (max out)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Data saver (cap the test)</label>
+      <select id="setSaver">
+        <option value="0">Off — measure true speed</option>
+        <option value="1">On — max ~15 MB total</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Label this test (APN / SIM)</label>
+      <input type="text" id="setLabel" placeholder="e.g. internet / weptrick" maxlength="24">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hdr">
+      <h2>History</h2>
+      <button class="mini" id="exportBtn">Export CSV</button>
+      <button class="mini" id="clearBtn">Clear</button>
+    </div>
+    <div class="scroll">
+      <table id="histTable">
+        <thead><tr><th>When</th><th>Label</th><th>Down</th><th>Up</th><th>Ping</th><th>Bloat</th></tr></thead>
+        <tbody id="histBody"></tbody>
+      </table>
+      <div class="empty" id="histEmpty">No tests yet — your results are saved on this device only.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="warn" id="dataWarn"></div>
+  </div>
+
+  <footer>
+    NetPulse · built for Ghana mobile data<br>
+    Powered by Cloudflare's public measurement endpoints · results are indicative, not billing-grade
+  </footer>
+</div>
+
+<script>
+/* ══════════════════════════════════════════════════════════════
+   NetPulse — speed test engine
+   Endpoints (public, CORS-enabled, no key):
+     download : https://speed.cloudflare.com/__down?bytes=N
+     upload   : https://speed.cloudflare.com/__up
+     trace    : https://speed.cloudflare.com/cdn-cgi/trace
+   ══════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+
+  var CF = 'https://speed.cloudflare.com';
+  var $ = function (id) { return document.getElementById(id); };
+
+  var S = {
+    running: false, abort: false,
+    samples: [],              // {t, mbps} for the live graph
+    bytes: 0,                 // total data used this test
+    last: null
+  };
+
+  /* ── settings ───────────────────────────────────────────── */
+  function setting(key, fallback) {
+    try {
+      var v = localStorage.getItem('np_' + key);
+      return v === null ? fallback : v;
+    } catch (e) { return fallback; }
+  }
+  function setSetting(key, val) {
+    try { localStorage.setItem('np_' + key, val); } catch (e) {}
+  }
+
+  var DURATION = function () { return parseInt(setting('duration', '10'), 10) || 10; };
+  var STREAMS  = function () { return parseInt(setting('streams', '4'), 10) || 4; };
+  var SAVER    = function () { return setting('saver', '0') === '1'; };
+  var LABEL    = function () { return setting('label', ''); };
+
+  function initControls() {
+    var d = $('setDuration'), st = $('setStreams'), sv = $('setSaver'), lb = $('setLabel');
+    d.value = setting('duration', '10');
+    st.value = setting('streams', '4');
+    sv.value = setting('saver', '0');
+    lb.value = setting('label', '');
+    d.onchange = function () { setSetting('duration', d.value); };
+    st.onchange = function () { setSetting('streams', st.value); };
+    sv.onchange = function () { setSetting('saver', sv.value); refreshDataWarn(); };
+    lb.oninput = function () { setSetting('label', lb.value.trim()); };
+    refreshDataWarn();
+  }
+
+  function refreshDataWarn() {
+    $('dataWarn').textContent = SAVER()
+      ? 'Data saver is ON: the test stops at about 15 MB total, so readings may under-report very fast links. Good for metered SIM data.'
+      : 'A full test on a fast link can use 100–300 MB. On metered mobile data, switch Data saver on before you start.';
+  }
+
+  /* ── tiny helpers ───────────────────────────────────────── */
+  function mbps(bytes, ms) {
+    if (!ms || ms <= 0) return 0;
+    return (bytes * 8) / (ms / 1000) / 1e6;
+  }
+  function fmt(n, dp) {
+    if (n === null || n === undefined || isNaN(n)) return '—';
+    return n.toFixed(dp === undefined ? 2 : dp);
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function now() { return performance.now(); }
+
+  /* ── gauge drawing ──────────────────────────────────────── */
+  var GMAX = 100;  // gauge scale ceiling in Mbps (auto-grows)
+  function drawGauge(value, colour) {
+    var c = $('gauge'), ctx = c.getContext('2d');
+    var w = c.width, h = c.height, cx = w / 2, cy = h * 0.86, r = w * 0.38;
+    ctx.clearRect(0, 0, w, h);
+
+    // track
+    ctx.lineWidth = 16; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(36,50,84,.85)';
+    ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, 2 * Math.PI); ctx.stroke();
+
+    // value arc
+    var frac = Math.max(0, Math.min(1, value / GMAX));
+    if (frac > 0.001) {
+      var grad = ctx.createLinearGradient(cx - r, cy, cx + r, cy);
+      grad.addColorStop(0, colour || '#38bdf8');
+      grad.addColorStop(1, colour === '#ef4444' ? '#f97316' : '#a855f7');
+      ctx.strokeStyle = grad;
+      ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, Math.PI + frac * Math.PI); ctx.stroke();
+    }
+
+    // ticks
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(147,162,199,.35)';
+    for (var i = 0; i <= 10; i++) {
+      var a = Math.PI + (i / 10) * Math.PI;
+      var x1 = cx + Math.cos(a) * (r - 13), y1 = cy + Math.sin(a) * (r - 13);
+      var x2 = cx + Math.cos(a) * (r - 20), y2 = cy + Math.sin(a) * (r - 20);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+  }
+
+  function drawGraph() {
+    var c = $('graph'), ctx = c.getContext('2d');
+    var w = c.width, h = c.height;
+    ctx.clearRect(0, 0, w, h);
+    if (!S.samples.length) {
+      ctx.fillStyle = 'rgba(147,162,199,.55)';
+      ctx.font = '600 15px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('live throughput will plot here', w / 2, h / 2 + 5);
+      return;
+    }
+    var maxV = Math.max.apply(null, S.samples.map(function (s) { return s.mbps; })) || 1;
+    maxV = Math.max(maxV, 1);
+    var pad = 8;
+    // area
+    var grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, 'rgba(56,189,248,.42)');
+    grad.addColorStop(1, 'rgba(56,189,248,0)');
+    ctx.beginPath(); ctx.moveTo(pad, h - pad);
+    S.samples.forEach(function (s, i) {
+      var x = pad + (i / Math.max(1, S.samples.length - 1)) * (w - pad * 2);
+      var y = h - pad - (s.mbps / maxV) * (h - pad * 2);
+      ctx.lineTo(x, y);
+    });
+    ctx.lineTo(w - pad, h - pad); ctx.closePath();
+    ctx.fillStyle = grad; ctx.fill();
+    // line
+    ctx.beginPath();
+    S.samples.forEach(function (s, i) {
+      var x = pad + (i / Math.max(1, S.samples.length - 1)) * (w - pad * 2);
+      var y = h - pad - (s.mbps / maxV) * (h - pad * 2);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke();
+    // peak label
+    ctx.fillStyle = 'rgba(147,162,199,.8)';
+    ctx.font = '600 13px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText('peak ' + maxV.toFixed(1) + ' Mbps', pad + 4, 16);
+  }
+
+  function setPhase(txt, colour) {
+    $('phase').textContent = txt;
+    $('phase').style.color = colour || 'var(--acc)';
+  }
+  function setReading(v, unit) {
+    $('reading').textContent = fmt(v, 2);
+    if (unit) $('readingUnit').textContent = unit;
+  }
+  function setPill(txt, colour) {
+    var p = $('connPill');
+    p.textContent = txt;
+    p.style.color = colour || 'var(--txt2)';
+    p.style.borderColor = colour || 'var(--line)';
+  }
+
+  /* ── latency ────────────────────────────────────────────── */
+  function pingOnce(timeoutMs) {
+    return new Promise(function (resolve) {
+      var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var t0 = now();
+      var timer = setTimeout(function () {
+        if (ctl) { try { ctl.abort(); } catch (e) {} }
+        resolve(null);
+      }, timeoutMs || 5000);
+      fetch(CF + '/__down?bytes=0&r=' + Math.random(), {
+        cache: 'no-store', signal: ctl ? ctl.signal : undefined
+      }).then(function (r) {
+        clearTimeout(timer);
+        if (!r.ok) { resolve(null); return; }
+        return r.arrayBuffer().then(function () {
+          resolve(now() - t0);
+        });
+      }).catch(function () { clearTimeout(timer); resolve(null); });
+    });
+  }
+
+  async function measureLatency(count, onEach) {
+    var times = [], lost = 0;
+    for (var i = 0; i < count; i++) {
+      if (S.abort) break;
+      var t = await pingOnce(5000);
+      if (t === null) lost++; else times.push(t);
+      if (onEach) onEach(times, lost);
+      await sleep(60);
+    }
+    var avg = times.length ? times.reduce(function (a, b) { return a + b; }, 0) / times.length : null;
+    var min = times.length ? Math.min.apply(null, times) : null;
+    var max = times.length ? Math.max.apply(null, times) : null;
+    var jitter = null;
+    if (times.length > 1) {
+      var d = [];
+      for (var k = 1; k < times.length; k++) d.push(Math.abs(times[k] - times[k - 1]));
+      jitter = d.reduce(function (a, b) { return a + b; }, 0) / d.length;
+    }
+    return { avg: avg, min: min, max: max, jitter: jitter, lost: lost, count: count };
+  }
+
+  /* ── download ───────────────────────────────────────────── */
+  function pickChunk() {
+    // aim for ~1.5s of transfer per request at the speed we just saw
+    var est = (S.last && S.last.download) ? S.last.download : 8;  // Mbps
+    var bytes = Math.round((est * 1e6 / 8) * 1.5);
+    bytes = Math.max(1000000, Math.min(bytes, 25000000));
+    if (SAVER()) bytes = Math.min(bytes, 3000000);
+    return bytes;
+  }
+
+  function downloadPhase(seconds, streams, onProgress) {
+    return new Promise(function (resolve) {
+      var stop = false, total = 0, peak = 0, finished = 0;
+      var t0 = now();
+      var cap = SAVER() ? 12 * 1e6 : Infinity;   // ~12MB for download in saver mode
+
+      function worker() {
+        if (stop || S.abort) { finished++; return; }
+        if (total >= cap) { stop = true; finished++; return; }
+        var bytes = pickChunk();
+        fetch(CF + '/__down?bytes=' + bytes + '&r=' + Math.random(), { cache: 'no-store' })
+          .then(function (r) {
+            if (!r.ok || !r.body) throw new Error('bad response');
+            var reader = r.body.getReader();
+            return (function pump() {
+              return reader.read().then(function (res) {
+                if (res.done) return;
+                total += res.value.length;
+                S.bytes += res.value.length;
+                var el = now() - t0;
+                var cur = mbps(total, el);
+                if (cur > peak) peak = cur;
+                onProgress(cur, total, el);
+                if (el > seconds * 1000 || S.abort || total >= cap) {
+                  stop = true;
+                  try { reader.cancel(); } catch (e) {}
+                  return;
+                }
+                return pump();
+              });
+            })();
+          })
+          .catch(function () { /* a failed stream just ends */ })
+          .then(function () {
+            if (!stop && !S.abort) worker(); else finished++;
+          });
+      }
+
+      for (var i = 0; i < streams; i++) worker();
+
+      var guard = setInterval(function () {
+        var el = now() - t0;
+        if (el >= seconds * 1000 || S.abort) stop = true;
+        if (finished >= streams || el >= seconds * 1000 + 6000) {
+          clearInterval(guard);
+          var el2 = now() - t0;
+          resolve({ avg: mbps(total, Math.min(el2, seconds * 1000)), peak: peak, bytes: total });
+        }
+      }, 120);
+    });
+  }
+
+  /* ── upload ─────────────────────────────────────────────── */
+  var UPLOAD_BLOB = null;
+  function uploadBlob(size) {
+    if (!UPLOAD_BLOB || UPLOAD_BLOB.size !== size) {
+      var buf = new Uint8Array(size);
+      // pseudo-random so nothing compresses away
+      for (var i = 0; i < size; i += 4096) buf[i] = (i * 2654435761) & 255;
+      UPLOAD_BLOB = new Blob([buf], { type: 'application/octet-stream' });
+    }
+    return UPLOAD_BLOB;
+  }
+
+  function uploadPhase(seconds, streams, onProgress) {
+    return new Promise(function (resolve) {
+      var stop = false, total = 0, peak = 0, done = 0;
+      var t0 = now();
+      var cap = SAVER() ? 3 * 1e6 : Infinity;
+      var size = SAVER() ? 262144 : 1048576;
+
+      function worker() {
+        if (stop || S.abort || total >= cap) { done++; return; }
+        var blob = uploadBlob(size);
+        var started = now();
+        fetch(CF + '/__up', { method: 'POST', body: blob, cache: 'no-store' })
+          .then(function (r) { return r.text(); })
+          .then(function () {
+            total += blob.size; S.bytes += blob.size;
+            var el = now() - t0;
+            var cur = mbps(total, el);
+            if (cur > peak) peak = cur;
+            onProgress(cur, total, el);
+            if (el > seconds * 1000 || S.abort || total >= cap) { stop = true; done++; }
+            else worker();
+          })
+          .catch(function () { done++; });
+      }
+
+      for (var i = 0; i < streams; i++) worker();
+
+      var guard = setInterval(function () {
+        var el = now() - t0;
+        if (el >= seconds * 1000 || S.abort) stop = true;
+        if (done >= streams || el >= seconds * 1000 + 8000) {
+          clearInterval(guard);
+          var el2 = now() - t0;
+          resolve({ avg: mbps(total, Math.min(el2, seconds * 1000)), peak: peak, bytes: total });
+        }
+      }, 120);
+    });
+  }
+
+  /* ── loaded latency (bufferbloat) ───────────────────────── */
+  async function loadedLatency(seconds) {
+    var times = [];
+    var end = now() + seconds * 1000;
+    while (now() < end && !S.abort) {
+      var t = await pingOnce(4000);
+      if (t !== null) times.push(t);
+      await sleep(250);
+    }
+    if (!times.length) return null;
+    return times.reduce(function (a, b) { return a + b; }, 0) / times.length;
+  }
+
+  function bloatGrade(idle, loaded) {
+    if (idle === null || loaded === null) return { g: '—', c: 'var(--txt2)' };
+    var inc = loaded - idle;
+    if (inc <= 30)  return { g: 'A', c: 'var(--good)' };
+    if (inc <= 60)  return { g: 'B', c: 'var(--ok)' };
+    if (inc <= 120) return { g: 'C', c: 'var(--warn)' };
+    if (inc <= 250) return { g: 'D', c: '#f97316' };
+    return { g: 'F', c: 'var(--bad)' };
+  }
+
+  /* ── connection info ────────────────────────────────────── */
+  async function loadNetInfo() {
+    var info = { ip: null, colo: null, loc: null, isp: null, asn: null };
+    try {
+      var r = await fetch(CF + '/cdn-cgi/trace', { cache: 'no-store' });
+      var txt = await r.text();
+      txt.split('\n').forEach(function (line) {
+        var kv = line.split('=');
+        if (kv[0] === 'ip') info.ip = kv[1];
+        if (kv[0] === 'colo') info.colo = kv[1];
+        if (kv[0] === 'loc') info.loc = kv[1];
+      });
+    } catch (e) {}
+    try {
+      var r2 = await fetch('https://ipapi.co/json/', { cache: 'no-store' });
+      var j = await r2.json();
+      info.isp = j.org || j.asn || null;
+      info.asn = j.asn || null;
+      if (!info.ip && j.ip) info.ip = j.ip;
+    } catch (e) {}
+    renderNetInfo(info);
+    return info;
+  }
+
+  function renderNetInfo(info) {
+    var el = $('netInfo');
+    if (!info) { el.textContent = 'Unavailable'; return; }
+    var parts = [];
+    if (info.isp) parts.push('<b>' + escapeHtml(info.isp) + '</b>');
+    if (info.ip) parts.push('IP <b>' + escapeHtml(info.ip) + '</b>');
+    if (info.colo) parts.push('edge <b>' + escapeHtml(info.colo) + '</b>');
+    if (info.loc) parts.push('exit <b>' + escapeHtml(info.loc) + '</b>');
+    el.innerHTML = parts.length ? parts.join(' · ') : 'Could not read connection details (offline?)';
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  /* ── history ────────────────────────────────────────────── */
+  function histKey() { return 'np_history'; }
+  function getHistory() {
+    try { return JSON.parse(localStorage.getItem(histKey()) || '[]'); } catch (e) { return []; }
+  }
+  function saveHistory(h) {
+    try { localStorage.setItem(histKey(), JSON.stringify(h.slice(0, 100))); } catch (e) {}
+  }
+  function renderHistory() {
+    var h = getHistory(), body = $('histBody'), empty = $('histEmpty');
+    body.innerHTML = '';
+    if (!h.length) { empty.style.display = 'block'; return; }
+    empty.style.display = 'none';
+    h.forEach(function (row) {
+      var tr = document.createElement('tr');
+      var when = new Date(row.at);
+      var t = when.toLocaleDateString(undefined, { day: '2-digit', month: 'short' }) + ' ' +
+              when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      tr.innerHTML =
+        '<td>' + escapeHtml(t) + '</td>' +
+        '<td>' + (row.label ? '<span class="tag">' + escapeHtml(row.label) + '</span>' : '—') + '</td>' +
+        '<td>' + fmt(row.download, 1) + '</td>' +
+        '<td>' + fmt(row.upload, 1) + '</td>' +
+        '<td>' + fmt(row.ping, 0) + '</td>' +
+        '<td>' + escapeHtml(row.bloat || '—') + '</td>';
+      body.appendChild(tr);
+    });
+  }
+
+  function exportCsv() {
+    var h = getHistory();
+    if (!h.length) { alert('No tests to export yet.'); return; }
+    var cols = ['at', 'label', 'download', 'upload', 'ping', 'jitter', 'loss', 'idleLatency', 'loadedLatency', 'bloat', 'dataMB', 'isp', 'ip', 'colo'];
+    var lines = [cols.join(',')];
+    h.forEach(function (r) {
+      lines.push(cols.map(function (c) {
+        var v = r[c] === undefined || r[c] === null ? '' : r[c];
+        return '"' + String(v).replace(/"/g, '""') + '"';
+      }).join(','));
+    });
+    var blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'netpulse-history.csv';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  /* ── the test ───────────────────────────────────────────── */
+  async function runTest() {
+    S.running = true; S.abort = false; S.samples = []; S.bytes = 0;
+    $('startBtn').textContent = '■ Stop';
+    $('startBtn').classList.add('stop');
+    $('apnTag').style.display = LABEL() ? 'inline-block' : 'none';
+    $('apnTag').textContent = LABEL();
+    drawGraph();
+
+    var streams = STREAMS(), dur = DURATION();
+    var result = { at: new Date().toISOString(), label: LABEL() };
+
+    try {
+      /* 1. idle latency */
+      setPill('testing', 'var(--acc)');
+      setPhase('Measuring latency…');
+      setReading(0, 'ms');
+      var idle = await measureLatency(12, function (times) {
+        if (times.length) setReading(times[times.length - 1], 'ms');
+      });
+      result.ping = idle.avg;
+      result.jitter = idle.jitter;
+      result.loss = idle.count ? (idle.lost / idle.count) * 100 : 0;
+      result.idleLatency = idle.avg;
+      $('ping').innerHTML = fmt(idle.avg, 0) + '<small>ms</small>';
+      $('jitter').innerHTML = fmt(idle.jitter, 1) + '<small>ms</small>';
+      $('loss').innerHTML = fmt(result.loss, 1) + '<small>%</small>';
+      $('idleLat').innerHTML = fmt(idle.avg, 0) + '<small>ms</small>';
+      if (S.abort) throw new Error('stopped');
+
+      /* 2. download + loaded latency in parallel */
+      setPhase('Download', 'var(--acc)');
+      setReading(0, 'Mbps');
+      GMAX = 100;
+      var loadP = loadedLatency(dur);
+      var dl = await downloadPhase(dur, streams, function (cur) {
+        if (cur > GMAX * 0.92) GMAX = Math.ceil(cur * 1.25 / 25) * 25;
+        setReading(cur, 'Mbps');
+        S.samples.push({ t: now(), mbps: cur });
+        if (S.samples.length > 400) S.samples.shift();
+        drawGauge(cur, '#38bdf8');
+        drawGraph();
+        $('dl').innerHTML = fmt(cur, 2) + '<small>Mbps</small>';
+      });
+      var loadedDl = await loadP;
+      result.download = dl.avg;
+      result.downloadPeak = dl.peak;
+      $('dl').innerHTML = fmt(dl.avg, 2) + '<small>Mbps</small>';
+      setReading(dl.avg, 'Mbps');
+      if (S.abort) throw new Error('stopped');
+
+      /* 3. upload + loaded latency */
+      setPhase('Upload', '#a855f7');
+      setReading(0, 'Mbps');
+      S.samples = [];
+      var loadU = loadedLatency(dur);
+      var ul = await uploadPhase(dur, Math.min(streams, 4), function (cur) {
+        if (cur > GMAX * 0.92) GMAX = Math.ceil(cur * 1.25 / 25) * 25;
+        setReading(cur, 'Mbps');
+        S.samples.push({ t: now(), mbps: cur });
+        if (S.samples.length > 400) S.samples.shift();
+        drawGauge(cur, '#a855f7');
+        drawGraph();
+        $('ul').innerHTML = fmt(cur, 2) + '<small>Mbps</small>';
+      });
+      var loadedUl = await loadU;
+      result.upload = ul.avg;
+      result.uploadPeak = ul.peak;
+      $('ul').innerHTML = fmt(ul.avg, 2) + '<small>Mbps</small>';
+      setReading(ul.avg, 'Mbps');
+
+      /* 4. bufferbloat */
+      var loaded = null;
+      var cands = [loadedDl, loadedUl].filter(function (x) { return x !== null && !isNaN(x); });
+      if (cands.length) loaded = Math.max.apply(null, cands);
+      result.loadedLatency = loaded;
+      var grade = bloatGrade(idle.avg, loaded);
+      result.bloat = grade.g;
+      $('loadLat').innerHTML = fmt(loaded, 0) + '<small>ms</small>';
+      var gEl = $('bloatGrade');
+      gEl.textContent = grade.g;
+      gEl.style.background = 'rgba(147,162,199,.15)';
+      gEl.style.color = grade.c;
+
+      /* 5. data used + finish */
+      result.dataMB = +(S.bytes / 1e6).toFixed(2);
+      $('data').innerHTML = fmt(result.dataMB, 1) + '<small>MB</small>';
+      setPhase('Complete ✓', 'var(--good)');
+      setPill('done', 'var(--good)');
+      drawGauge(Math.max(result.download || 0, result.upload || 0), '#22c55e');
+
+      try {
+        var net = JSON.parse(localStorage.getItem('np_net') || '{}');
+        result.isp = net.isp || ''; result.ip = net.ip || ''; result.colo = net.colo || '';
+      } catch (e) {}
+
+      var hist = getHistory();
+      hist.unshift(result);
+      saveHistory(hist);
+      renderHistory();
+
+    } catch (e) {
+      setPhase(S.abort ? 'Stopped' : 'Test failed — check connection', 'var(--warn)');
+      setPill('idle', 'var(--txt2)');
+      if (!S.abort && result.download === undefined && result.ping === undefined) {
+        $('dataWarn').textContent = 'The test could not reach the measurement servers. Check your data connection and try again.';
+      }
+    } finally {
+      S.running = false;
+      $('startBtn').textContent = '▶ Start test';
+      $('startBtn').classList.remove('stop');
+      $('data').innerHTML = fmt(S.bytes / 1e6, 1) + '<small>MB</small>';
+    }
+  }
+
+  /* ── wiring ─────────────────────────────────────────────── */
+  $('startBtn').onclick = function () {
+    if (S.running) { S.abort = true; return; }
+    runTest();
+  };
+  $('exportBtn').onclick = exportCsv;
+  $('clearBtn').onclick = function () {
+    if (!confirm('Clear all saved tests on this device?')) return;
+    saveHistory([]); renderHistory();
+  };
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && S.running) { /* keep running; the user chose to test */ }
+  });
+
+  initControls();
+  drawGauge(0, '#38bdf8');
+  drawGraph();
+  renderHistory();
+  loadNetInfo().then(function (info) {
+    try { localStorage.setItem('np_net', JSON.stringify(info || {})); } catch (e) {}
+  });
+
+  // expose for debugging in the console
+  window.NetPulse = { state: S, run: runTest };
+})();
+</script>
+</body>
+</html>
