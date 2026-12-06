@@ -94,7 +94,7 @@ td{padding:7px 4px;border-bottom:1px solid rgba(30,43,69,.6);font-variant-numeri
       <div class="cell"><div class="k">Ping avg</div><div class="v" id="r-ping">—<small> ms</small></div></div>
       <div class="cell"><div class="k">Jitter</div><div class="v" id="r-jit">—<small> ms</small></div></div>
       <div class="cell"><div class="k">Packet loss</div><div class="v" id="r-loss">—<small> %</small></div></div>
-      <div class="cell"><div class="k">Data used</div><div class="v" id="r-data">—<small> MB</small></div></div>
+      <div class="cell"><div class="k">Data used (all phases)</div><div class="v" id="r-data">—<small> MB</small></div></div>
       <div class="cell"><div class="k">Idle latency</div><div class="v" id="r-idle">—<small> ms</small></div></div>
       <div class="cell"><div class="k">Loaded latency</div><div class="v" id="r-load">—<small> ms</small></div></div>
       <div class="cell"><div class="k">Bufferbloat</div><div class="v" id="r-bloat">—</div></div>
@@ -341,40 +341,55 @@ var NP = (function () {
   }
 
   function downloadPhase(seconds, streams, capBytes) {
+    /* Slow-link safe. The old version counted bytes only when a whole chunk
+       finished, so on a weak link a 1 MB chunk never completed inside the
+       window and a link that WAS moving data reported "no data".
+       Now the body is read as a stream and every arriving byte is counted
+       immediately. Chunks start small (64 KB) and grow only as speed is proven. */
     return new Promise(function (resolve) {
-      var t0 = now(), stop = false, done = 0, startBytes = S.bytes;
-      var dur = seconds * 1000;
+      var t0 = now(), stop = false, startBytes = S.bytes, ctrls = [];
+      var dur = seconds * 1000, finished = false;
       S.series = [];
       function pick() {
-        var est = S.last.down || 8;
-        var target = Math.round(Math.max(1000000, Math.min(25000000, est * 125000 * seconds / Math.max(1, streams))));
-        return target;
+        var est = S.last.down || 0.5;
+        return Math.round(Math.max(65536, Math.min(25000000, est * 125000 * seconds / Math.max(1, streams))));
       }
       var timer = setInterval(function () {
         var el = now() - t0;
-        var b = S.bytes - startBytes;
-        var v = mbps(b, Math.min(el, dur));
+        var v = mbps(S.bytes - startBytes, Math.min(el, dur));
         S.series.push(v);
         setText('big', v.toFixed(2));
         drawChart('chart', S.series, '#22d3ee');
-        if (el >= dur) { stop = true; clearInterval(timer); finish(); }
+        if (el >= dur) finish();
       }, 250);
-
       function finish() {
+        if (finished) return; finished = true; stop = true;
         clearInterval(timer);
+        ctrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
         var el = Math.min(now() - t0, dur);
         var total = S.bytes - startBytes;
         resolve({ mbps: mbps(total, el), bytes: total });
       }
-      for (var w = 0; w < streams; w++) {
-        (function worker() {
-          if (stop) return;
-          if (capBytes && (S.bytes - startBytes) > capBytes) { stop = true; finish(); return; }
-          fetch(dlUrl(pick()), { cache: 'no-store' }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
-            S.bytes += buf.byteLength; done++; worker();
-          }).catch(function () { setTimeout(worker, 150); });
-        })();
+      function worker() {
+        if (stop) return;
+        if (capBytes && (S.bytes - startBytes) > capBytes) { finish(); return; }
+        var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        if (ctrl) ctrls.push(ctrl);
+        fetch(dlUrl(pick()), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
+          if (r.body && r.body.getReader) {
+            var rd = r.body.getReader();
+            return (function pump() {
+              return rd.read().then(function (x) {
+                if (x.done || stop) return;
+                S.bytes += x.value.byteLength;
+                return pump();
+              });
+            })();
+          }
+          return r.arrayBuffer().then(function (buf) { S.bytes += buf.byteLength; });
+        }).then(function () { worker(); }).catch(function () { if (!stop) setTimeout(worker, 200); });
       }
+      for (var w = 0; w < streams; w++) worker();
     });
   }
 
@@ -442,14 +457,20 @@ var NP = (function () {
   }
 
   function loadedLatency(seconds) {
+    /* Each probe has a 4 s ceiling. Before, a probe stuck behind a saturated
+       link ran until the browser gave up (~10 s) and polluted the average
+       with 10025 ms. Timed-out probes now count as 4000 ms, so the figure
+       stays honest but bounded. */
     return new Promise(function (resolve) {
       var t0 = now(), times = [];
       function loop() {
-        if (now() - t0 > seconds * 1000) { resolve(avg(times)); return; }
-        var s = now();
-        fetch(dlUrl(0), { cache: 'no-store' }).then(function (r) { return r.arrayBuffer(); }).then(function () {
-          times.push(now() - s); setTimeout(loop, 350);
-        }).catch(function () { setTimeout(loop, 350); });
+        if (now() - t0 > seconds * 1000) { resolve(times.length ? avg(times) : 4000); return; }
+        var s = now(), ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 4000);
+        fetch(dlUrl(0), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+          .then(function (r) { return r.arrayBuffer(); })
+          .then(function () { clearTimeout(to); times.push(now() - s); setTimeout(loop, 350); })
+          .catch(function () { clearTimeout(to); times.push(4000); setTimeout(loop, 350); });
       }
       loop();
     });
