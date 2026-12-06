@@ -379,14 +379,23 @@ var NP = (function () {
   }
 
   function uploadPhase(seconds, streams, capBytes) {
+    /* Slow-link safe. The old version posted one big blob and only counted
+       bytes when the request finished, so on a weak uplink (0.4 Mbps down)
+       nothing completed inside the window and upload showed 0.00 even when
+       the link was working. Now the chunk size is seeded from the measured
+       download speed and progress events count bytes as they are sent. */
     return new Promise(function (resolve) {
       var t0 = now(), stop = false, startBytes = S.bytes;
       var dur = seconds * 1000;
       S.series = [];
+      function estUp() {
+        if (S.last.up > 0) return S.last.up;
+        var d = S.last.down || 1;
+        return Math.max(0.05, Math.min(3, d / 5));
+      }
       function blobSize() {
-        var est = S.last.up || 4;
-        var target = Math.round(Math.max(262144, Math.min(3000000, est * 125000 * seconds / Math.max(1, streams))));
-        return target;
+        var per = estUp() * 125000 * seconds / Math.max(1, streams);
+        return Math.round(Math.max(16384, Math.min(2000000, per)));
       }
       function makeBlob(n) {
         try { return new Blob([new Uint8Array(n)]); } catch (e) { return new Blob([new ArrayBuffer(n)]); }
@@ -396,14 +405,14 @@ var NP = (function () {
         var b = S.bytes - startBytes;
         var v = mbps(b, Math.min(el, dur));
         S.series.push(v);
-        setText('big', v.toFixed(2));
+        setText('big', v < 0.01 && b > 0 ? '<0.01' : v.toFixed(2));
         setText('bigunit', 'Mbps upload');
         drawChart('chart', S.series, '#a855f7');
-        if (el >= dur) { stop = true; clearInterval(timer); finish(); }
+        if (el >= dur) { stop = true; finish(); }
       }, 250);
       function finish() {
         clearInterval(timer);
-        var el = Math.min(now() - t0, dur);
+        var el = Math.max(1, Math.min(now() - t0, dur));
         var total = S.bytes - startBytes;
         resolve({ mbps: mbps(total, el), bytes: total });
       }
@@ -412,10 +421,21 @@ var NP = (function () {
           if (stop) return;
           if (capBytes && (S.bytes - startBytes) > capBytes) { stop = true; finish(); return; }
           var n = blobSize();
-          fetch(CF + '/__up?r=' + Math.random().toString(36).slice(2), { method: 'POST', body: makeBlob(n), cache: 'no-store' })
-            .then(function (r) { return r.text(); })
-            .then(function () { S.bytes += n; worker(); })
-            .catch(function () { setTimeout(worker, 150); });
+          var body = makeBlob(n);
+          var xhr = new XMLHttpRequest();
+          var counted = 0;
+          xhr.open('POST', CF + '/__up?r=' + Math.random().toString(36).slice(2), true);
+          xhr.upload.onprogress = function (e) {
+            if (e.lengthComputable && e.loaded > counted) {
+              S.bytes += (e.loaded - counted);
+              counted = e.loaded;
+            }
+          };
+          xhr.onloadend = function () {
+            if (!counted) S.bytes += n;            /* no progress events: count it whole */
+            if (!stop) setTimeout(worker, 30);
+          };
+          try { xhr.send(body); } catch (e) { setTimeout(worker, 200); }
         })();
       }
     });
