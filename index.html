@@ -495,14 +495,16 @@ var NP = (function () {
       setPhase('Download'); setText('bigunit', 'Mbps');
       var latP = loadedLatency(dur + 1).then(function (v) { loaded.push(v); });
       return downloadPhase(dur, streams, cap).then(function (d) {
-        S.last.down = r2(d.mbps); setText('r-down', S.last.down + '<small> Mbps</small>');
+        S.last.down = (d.bytes < 3000) ? null : r2(d.mbps);
+        setText('r-down', S.last.down === null ? '—<small> no data</small>' : S.last.down + '<small> Mbps</small>');
         return latP;
       });
     }).then(function () {
       setPhase('Upload'); setText('bigunit', 'Mbps upload');
       var latP = loadedLatency(dur + 1).then(function (v) { loaded.push(v); });
       return uploadPhase(dur, streams, cap).then(function (u) {
-        S.last.up = r2(u.mbps); setText('r-up', S.last.up + '<small> Mbps</small>');
+        S.last.up = (u.bytes < 2000) ? null : r2(u.mbps);
+        setText('r-up', S.last.up === null ? '—<small> no data</small>' : S.last.up + '<small> Mbps</small>');
         return latP;
       });
     }).then(function () {
@@ -533,6 +535,18 @@ var NP = (function () {
   /* ── diagnosis ── */
   function diagnose() {
     var d = S.last, tips = [], verdict = '';
+    if (d.down === null || d.up === null) {
+      var moved = d.data || 0;
+      $('diagCard').style.display = 'block';
+      $('diagBody').innerHTML = '<b>The link could not move data.</b> Only ' + moved + ' MB transferred in the whole run, and latency was ' +
+        Math.round(d.ping || 0) + ' ms with ' + Math.round(d.jit || 0) + ' ms of jitter. That is not a slow connection, it is a connection that is barely passing traffic.' +
+        '<br><br><b>Check in this order</b><br>' +
+        '1. <b>Data balance</b> — MTN throttles to a trickle once a bundle is exhausted. This is the most common cause of exactly this pattern.<br>' +
+        '2. <b>APN</b> — set it back to <code>internet</code>, then airplane mode on/off. An unrecognised APN can land you on a restricted bearer.<br>' +
+        '3. <b>Signal</b> — check the bars; if they are low, move near a window or outside.<br>' +
+        '4. Retest. If data moved is still under 1 MB, the SIM is being limited upstream and no phone setting will fix it.';
+      return;
+    }
     var bad = [];
     if (d.loss >= 10) bad.push('heavy packet loss (' + d.loss + '%)');
     else if (d.loss >= 2) bad.push('packet loss (' + d.loss + '%)');
